@@ -1,0 +1,5 @@
+# N3XA Frozen Model Artifacts SHA-256 Manifest
+# Verified Release Candidate Checksums
+4f087d05bfe0df33ff9dffba1d0f425310a01b4cb55996b09b4cda97157f1697  n3xa_live_xgb_model.pkl
+4c34515997c24b5bf571f3b82fcaee5fdd7b5652a837d8ac52662e3a7d519398  n3xa_live_anomaly_model.pkl
+604bab2bd600c8e9449c6ee03f679a63043fd2b64dd837b44a939273846f8417  n3xa_live_label_encoder.pkl

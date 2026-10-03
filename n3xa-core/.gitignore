@@ -1,0 +1,53 @@
+# Rust build artifacts
+/target
+
+# Cryptographic Private Keys & Certificates (N3XA-SEC-05, N3XA-SEC-13)
+*.sec
+*.key
+*.pem
+*.priv
+*.crt
+n3xa_ledger_key.sec
+!n3xa_ledger_key.pub
+
+# Runtime logs & forensic ledgers (N3XA-SEC-13)
+*.log
+ledger.log
+ledger.log.*
+n3xa_security.log
+n3xa_audit.log
+
+# Runtime forensic state & dynamic alert persistence
+alerts_history.json*
+blocked_ips.json*
+
+# Environment files & local credentials (N3XA-SEC-02, N3XA-SEC-08)
+.env
+.env.*
+.env.local
+.env.production
+!.env.example
+
+# Python cache & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyd
+.pytest_cache/
+venv/
+env/
+.venv/
+
+# Temporary model files while preserving distributed public model artifacts
+*.model.tmp
+*.pkl.tmp
+!n3xa_live_xgb_model.pkl
+!n3xa_live_label_encoder.pkl
+!n3xa_live_anomaly_model.pkl
+
+# IDE and OS files
+.vscode/
+.idea/
+*.swp
+*.swo
+Thumbs.db

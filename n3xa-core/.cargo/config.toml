@@ -1,0 +1,5 @@
+[env]
+PYO3_USE_ABI3_FORWARD_COMPATIBILITY = "1"
+# PYO3_PYTHON can be configured via environment variable (e.g., in run_n3xa.bat or CI/CD)
+# if Python is not located on standard PATH:
+# PYO3_PYTHON = "python"

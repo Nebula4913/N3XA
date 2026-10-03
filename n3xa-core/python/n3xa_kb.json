@@ -1,0 +1,51 @@
+[
+  {
+    "threat_type": "DoS Hulk",
+    "description": "Volumetric denial of service attack attempting to exhaust web server thread pools by generating a high volume of unique HTTP requests.",
+    "cve_mapping": "CWE-400 (Uncontrolled Resource Consumption)",
+    "nist_control": "NIST SP 800-53 SC-5 (Denial of Service Protection)",
+    "mitigation": "Enable rate-limiting at the reverse proxy, apply firewall biological isolation to block the source IP, scale down resource keep-alive intervals, and scrub incoming HTTP request headers."
+  },
+  {
+    "threat_type": "DDoS",
+    "description": "Distributed denial of service flooding targeting transport or network layer protocols (e.g. TCP SYN floods, UDP amplification).",
+    "cve_mapping": "CWE-400 (Uncontrolled Resource Consumption)",
+    "nist_control": "NIST SP 800-53 SC-5 (Denial of Service Protection)",
+    "mitigation": "Activate SYN cookies, apply geo-blocking rules, limit connection states per host, and engage upstream cloud scrubbing service."
+  },
+  {
+    "threat_type": "Web Attack - SQL Injection",
+    "description": "Injection of malicious SQL commands into server-side inputs to read, modify, or destroy database assets.",
+    "cve_mapping": "CWE-89 (SQL Injection)",
+    "nist_control": "NIST SP 800-53 SI-10 (Information Input Validation)",
+    "mitigation": "Use parameterized queries/prepared statements, enforce strict input validation, block SQL tokens (UNION, SELECT, --) in incoming strings, and limit database user privileges."
+  },
+  {
+    "threat_type": "Web Attack - XSS",
+    "description": "Cross-site scripting injection inserting malicious scripts into web page headers or forms to execute script attacks on client browsers.",
+    "cve_mapping": "CWE-79 (Cross-Site Scripting)",
+    "nist_control": "NIST SP 800-53 SI-10 (Information Input Validation)",
+    "mitigation": "Sanitize and HTML-encode all dynamic output, configure strict Content Security Policy (CSP) headers, and set cookies with HttpOnly and Secure flags."
+  },
+  {
+    "threat_type": "Port Scan",
+    "description": "Reconnaissance scan targeting multiple TCP/UDP ports to discover active services, operating system profiles, and vulnerable entrypoints.",
+    "cve_mapping": "CWE-200 (Exposure of Sensitive Information)",
+    "nist_control": "NIST SP 800-53 SC-7 (Boundary Protection)",
+    "mitigation": "Disable unused listening ports, deploy adaptive port knocking, configure the IDPS to isolate scanners, and return RST instead of ICMP unreachable for closed ports."
+  },
+  {
+    "threat_type": "Bot",
+    "description": "Outbound Command & Control (C&C) telemetry or automated bot execution signaling high volume malicious command loops.",
+    "cve_mapping": "CWE-506 (Embedded Malicious Code)",
+    "nist_control": "NIST SP 800-53 SI-4 (System Monitoring)",
+    "mitigation": "Isolate the compromised system from internal segments, revoke the host's credentials, block C&C IP addresses, and inspect outbound DNS queries."
+  },
+  {
+    "threat_type": "Zero-Day Anomaly",
+    "description": "Unidentified behavioral network deviation indicating suspicious payload lengths, connection durations, or transmission rates.",
+    "cve_mapping": "CWE-1384 (Persistent Zero-Day Vulnerability)",
+    "nist_control": "NIST SP 800-53 SI-4 (Information System Monitoring)",
+    "mitigation": "Quarantine the host flow via active biological isolation, capture raw packet PCAPs for offline deep inspection, and establish dynamic baseline thresholds."
+  }
+]

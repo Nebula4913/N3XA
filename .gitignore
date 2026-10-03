@@ -1,0 +1,64 @@
+# Root .gitignore for N3XA Cybersecurity Mesh
+
+# Rust build artifacts
+target/
+**/target/
+
+# Python Virtual Environments & Packages
+.venv/
+venv/
+env/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*$py.class
+*.pyd
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+
+# Cryptographic Private Keys (Fail-Safe Exclusion)
+*.sec
+*.key
+*.pem
+*.priv
+*.crt
+n3xa_ledger_key.sec
+!n3xa_ledger_key.pub
+
+# Runtime Forensic Ledgers & Logs
+*.log
+**/ledger.log*
+**/n3xa_security.log*
+**/n3xa_audit.log*
+
+# Runtime State & Dynamic Persistence Files
+**/alerts_history.json*
+**/blocked_ips.json*
+
+# Environment Secrets
+.env
+.env.*
+.env.local
+.env.production
+!.env.example
+
+# Temporary model files while preserving frozen production model artifacts
+*.model.tmp
+*.pkl.tmp
+!n3xa_live_xgb_model.pkl
+!n3xa_live_anomaly_model.pkl
+!n3xa_live_label_encoder.pkl
+
+# IDE & OS Metadata
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local Npcap SDK - install separately
+npcap-sdk/

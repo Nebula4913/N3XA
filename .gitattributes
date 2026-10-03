@@ -1,0 +1,17 @@
+# Git attributes for N3XA
+
+# Auto detect text files and perform LF normalization on checkout
+* text=auto eol=lf
+
+# Explicit binary files
+*.pkl binary
+*.lib binary
+*.dll binary
+*.so binary
+*.dylib binary
+*.exe binary
+
+# Scripts with CRLF for Windows
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
