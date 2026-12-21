@@ -1039,7 +1039,7 @@
     <div id="break-glass-modal" class="modal-overlay">
         <div class="login-box">
             <h3 style="font-family: 'Outfit', sans-serif; color: var(--accent-red);">🚨 Emergency Break-Glass</h3>
-            <p style="font-size: 11px; color: var(--text-muted);">This action is cryptographically signed and permanently logged in the Dilithium ledger.</p>
+            <p style="font-size: 11px; color: var(--text-muted);">This action is cryptographically signed and permanently logged in the FIPS 204 ML-DSA-65 ledger.</p>
             <input id="bg-reason" type="text" placeholder="Reason for override..." class="input-text" />
             <input id="bg-target" type="text" placeholder="Target IP or System..." class="input-text" />
             <button class="login-btn" style="background: var(--accent-red);" onclick="executeBreakGlass()">Execute Override</button>
@@ -1212,6 +1212,7 @@
                         </div>
                     </div>
                     <button class="break-glass-btn" onclick="triggerBreakGlass()">🚨 Trigger Break-Glass</button>
+                    <button class="login-btn" style="background: transparent; border: 1px solid var(--border-color); color: var(--text-secondary); padding: 6px; font-size: 11px;" onclick="doLogout()">Sign Out</button>
                 </div>
             </div>
 
@@ -1381,7 +1382,7 @@
                         </thead>
                         <tbody id="ledger-table-body" class="mono">
                             <tr>
-                                <td colspan="3" style="text-align: center; padding: 30px 0; color: var(--text-muted); font-style: italic;">Loading ledger...</td>
+                                <td colspan="3" style="text-align: center; padding: 30px 0; color: var(--text-muted); font-style: italic;">Sign in as administrator to view PQC ledger.</td>
                             </tr>
                         </tbody>
                     </table>
@@ -1492,7 +1493,7 @@
                     setIpsModeUI(nextMode);
                     showToast(
                         nextMode
-                            ? "IPS Activated: Windows Defender Firewall dynamic boundary isolation rules are enabled."
+                            ? "IPS Activated: Host firewall dynamic boundary isolation rules are enabled."
                             : "IDS Mode Enabled: Active quarantine drops are suspended.",
                         nextMode ? "success" : "info"
                     );
@@ -1522,9 +1523,36 @@
 
         async function updateDashboard() {
             try {
-                // Fetch stats
-                const statsRes = await fetch('/api/stats');
-                if (!statsRes.ok) throw new Error("Offline");
+                // Public minimal liveness check
+                const healthRes = await fetch('/api/health');
+                if (!healthRes.ok) throw new Error("Offline");
+
+                // Connection indicator status
+                const pulseEl = document.getElementById('status-pulse');
+                const pulseTextEl = document.getElementById('status-text');
+                pulseEl.className = 'status-dot online';
+                pulseTextEl.innerText = 'Core Online';
+                pulseTextEl.style.color = 'var(--accent-emerald)';
+
+                // Operational telemetry requires authenticated SOC session
+                if (!jwtToken) {
+                    const narrativeTextEl = document.getElementById('analyst-narrative');
+                    if (narrativeTextEl) {
+                        narrativeTextEl.innerText = "Core online. Authorize Admin Session to inspect protected SOC telemetry, alerts, and firewall state.";
+                    }
+                    renderAlerts();
+                    return;
+                }
+
+                const authHeaders = { 'Authorization': `Bearer ${jwtToken}` };
+
+                // Fetch protected stats
+                const statsRes = await fetch('/api/stats', { headers: authHeaders });
+                if (statsRes.status === 401 || statsRes.status === 403) {
+                    clearAdminSession("Session expired or unauthorized. Please re-authenticate.");
+                    return;
+                }
+                if (!statsRes.ok) throw new Error("Stats unavailable");
                 const stats = await statsRes.json();
 
                 // Sync IPS Mode toggle UI with backend
@@ -1532,9 +1560,13 @@
                     setIpsModeUI(stats.ipsMode);
                 }
 
-                // Fetch alerts
-                const alertsRes = await fetch('/api/alerts');
-                if (!alertsRes.ok) throw new Error("Offline");
+                // Fetch protected alerts
+                const alertsRes = await fetch('/api/alerts', { headers: authHeaders });
+                if (alertsRes.status === 401 || alertsRes.status === 403) {
+                    clearAdminSession("Session expired or unauthorized. Please re-authenticate.");
+                    return;
+                }
+                if (!alertsRes.ok) throw new Error("Alerts unavailable");
                 const newAlertsData = await alertsRes.json();
 
                 // Show notification on new alert
@@ -1543,13 +1575,6 @@
                     showToast(`⚠️ [THREAT DETECTED] Signature '${newAlert.prediction}' flagged from IP: ${newAlert.sourceIP}`, "error");
                 }
                 alertsData = newAlertsData;
-
-                // Connection indicator status
-                const pulseEl = document.getElementById('status-pulse');
-                const pulseTextEl = document.getElementById('status-text');
-                pulseEl.className = 'status-dot online';
-                pulseTextEl.innerText = 'Core Online';
-                pulseTextEl.style.color = 'var(--accent-emerald)';
 
                 // Update Threat index radial gauge
                 let baseConf = Math.round(stats.metrics.threatConfidence) || 0;
@@ -1810,6 +1835,11 @@
             const searchVal = searchInput.value.toLowerCase();
             const alertsTableBody = document.getElementById('alerts-table-body');
 
+            if (!jwtToken) {
+                alertsTableBody.innerHTML = `<tr><td colspan="6" style="text-align: center; padding: 60px 0; color: var(--text-muted); font-style: italic;">Authenticate under Admin Identity to inspect protected security alerts.</td></tr>`;
+                return;
+            }
+
             const filtered = alertsData.filter(a => {
                 const matchesFilter = filterVal === 'ALL' || (a.flags && a.flags.stage === filterVal);
                 const matchesSearch = !searchVal ||
@@ -1871,6 +1901,13 @@
                 const rawRowId = `${a.timestamp}_${a.sourceIP}`;
                 const rowId = encodeURIComponent(rawRowId);
                 const isExpanded = expandedAlerts.has(rawRowId);
+                const ruleIdsText = (Array.isArray(a.triggeredRuleIds) && a.triggeredRuleIds.length > 0)
+                    ? a.triggeredRuleIds.join(', ')
+                    : 'N/A';
+                const detectionMethodText = a.detectionMethod || 'hybrid_rule_plus_ml';
+                const classificationStateText = a.classificationState || 'MALICIOUS';
+                const recommendedRespText = a.recommendedResponse || 'alert';
+                const executedText = a.responseExecuted ? 'Yes (Firewall Active)' : 'No';
 
                 // N3XA-SEC-07: Escape all user/network-controlled fields before rendering into DOM
                 return `
@@ -1898,7 +1935,11 @@
                                             <li><span class="lbl">Source Host:</span><span class="val">${escapeHtml(a.sourceIP)}</span></li>
                                             <li><span class="lbl">Target Gateway:</span><span class="val">${escapeHtml(a.destIP || '127.0.0.1')}</span></li>
                                             <li><span class="lbl">Event Tag:</span><span class="val">${escapeHtml(a.prediction)}</span></li>
-                                            <li><span class="lbl">ML Confidence:</span><span class="val" style="color: var(--accent-orange); font-weight: 700;">${confidence}%</span></li>
+                                            <li><span class="lbl">ML / Rule Confidence:</span><span class="val" style="color: var(--accent-orange); font-weight: 700;">${confidence}%</span></li>
+                                            <li><span class="lbl">Detection Method:</span><span class="val">${escapeHtml(detectionMethodText)}</span></li>
+                                            <li><span class="lbl">Classification State:</span><span class="val">${escapeHtml(classificationStateText)}</span></li>
+                                            <li><span class="lbl">Triggered Rules:</span><span class="val">${escapeHtml(ruleIdsText)}</span></li>
+                                            <li><span class="lbl">Response / Executed:</span><span class="val">${escapeHtml(recommendedRespText)} / ${escapeHtml(executedText)}</span></li>
                                         </ul>
                                     </div>
                                     <div class="detail-col">
@@ -1963,6 +2004,7 @@
 
                     showToast("⚡ Admin session authorized! Live threat detection active.", "success");
                     updateAdminSession();
+                    updateDashboard();
 
                     // Immediately fetch authenticated ledger
                     fetchLedger();
@@ -2076,6 +2118,34 @@
                     });
                 }
             } catch (e) {}
+        }
+
+        function clearAdminSession(toastMsg) {
+            jwtToken = null;
+            alertsData = [];
+            expandedAlerts.clear();
+            document.getElementById('admin-auth-view').style.display = 'block';
+            document.getElementById('admin-session-view').style.display = 'none';
+            const tag = document.getElementById('admin-status-tag');
+            tag.innerText = "Logged Out";
+            tag.style.background = "rgba(255, 59, 48, 0.1)";
+            tag.style.color = "var(--accent-red)";
+            document.getElementById('blocklist-body').innerHTML = '<tr><td colspan="3" style="text-align: center; padding: 30px 0; color: var(--text-muted); font-style: italic;">Authenticate to view firewall blocklist.</td></tr>';
+            document.getElementById('ledger-table-body').innerHTML = '<tr><td colspan="3" style="text-align: center; padding: 30px 0; color: var(--text-muted); font-style: italic;">Sign in as administrator to view PQC ledger.</td></tr>';
+            renderAlerts();
+            if (toastMsg) showToast(toastMsg, "warning");
+        }
+
+        async function doLogout() {
+            if (jwtToken) {
+                try {
+                    await fetch('/api/admin/logout', {
+                        method: 'POST',
+                        headers: { 'Authorization': `Bearer ${jwtToken}` }
+                    });
+                } catch (e) {}
+            }
+            clearAdminSession("Administrator signed out.");
         }
 
         // Add ledger to periodic updates

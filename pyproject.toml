@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "n3xa"
-version = "1.0.0"
+version = "1.0.1"
 description = "N3XA Autonomous Cyber Threat Detection & Defense Mesh"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -31,7 +31,8 @@ dependencies = [
     "numpy>=1.24.0",
     "pandas>=2.0.0",
     "scikit-learn>=1.2.0",
-    "xgboost>=1.7.0",
+    "xgboost-cpu>=1.7.0; sys_platform == 'linux'",
+    "xgboost>=1.7.0; sys_platform != 'linux'",
     "joblib>=1.2.0",
 ]
 

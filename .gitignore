@@ -18,20 +18,31 @@ __pycache__/
 dist/
 build/
 
-# Cryptographic Private Keys (Fail-Safe Exclusion)
+# Cryptographic Private Keys & Keystore State (Fail-Safe Exclusion)
 *.sec
 *.key
 *.pem
 *.priv
 *.crt
+*.enc
 n3xa_ledger_key.sec
+n3xa_auth.json
+**/n3xa_auth.json
+keys/
+**/keys/
+ledger_archives/
+**/ledger_archives/
+n3xa_keystore.json
+**/n3xa_keystore.json
 !n3xa_ledger_key.pub
 
-# Runtime Forensic Ledgers & Logs
+# Runtime Forensic Ledgers, PIDs & Logs
 *.log
+*.pid
 **/ledger.log*
 **/n3xa_security.log*
 **/n3xa_audit.log*
+**/n3xa_daemon.log*
 
 # Runtime State & Dynamic Persistence Files
 **/alerts_history.json*
@@ -44,12 +55,15 @@ n3xa_ledger_key.sec
 .env.production
 !.env.example
 
-# Temporary model files while preserving frozen production model artifacts
+# Temporary model files while preserving frozen production & v1.0.1 JSON model artifacts
 *.model.tmp
 *.pkl.tmp
 !n3xa_live_xgb_model.pkl
 !n3xa_live_anomaly_model.pkl
 !n3xa_live_label_encoder.pkl
+!n3xa_v101_xgb_model.json
+!n3xa_v101_if_model.json
+!n3xa_v101_labels.json
 
 # IDE & OS Metadata
 .vscode/

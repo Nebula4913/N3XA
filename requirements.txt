@@ -1,10 +1,15 @@
 # N3XA Python Engine Dependencies
 # Core Machine Learning & Statistical Inference
+# CPU-only XGBoost is used on Linux to avoid unnecessary GPU runtime / proprietary NCCL dependencies.
 numpy>=1.24.0
 pandas>=2.0.0
 scikit-learn>=1.2.0
-xgboost>=1.7.0
+xgboost-cpu>=1.7.0; sys_platform == "linux"
+xgboost>=1.7.0; sys_platform != "linux"
 joblib>=1.2.0
+
+# For exact reproducible pinned installs verified in N3XA v1.0.1 CI/audits, use:
+#   pip install -r requirements.lock
 
 # Optional: Threat Simulation & Packet Testing
 # scapy>=2.5.0

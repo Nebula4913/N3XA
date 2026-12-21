@@ -1,0 +1,14 @@
+# N3XA v1.0.1 Pinned Python Dependencies (Linux x86_64 / CPU-only XGBoost)
+# Verified free of GPU/proprietary CUDA/NCCL packages (`AUD-V101-013`).
+# Install reproducibly via: pip install -r requirements.lock
+cloudpickle==3.1.3
+joblib==1.6.0
+narwhals==2.31.0
+numpy==2.5.5
+pandas==3.1.2
+python-dateutil==4.0.0
+scikit-learn==1.10.0
+scipy==1.18.1
+threadpoolctl==3.8.0
+tzdata==2026.6
+xgboost-cpu==3.4.1

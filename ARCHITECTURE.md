@@ -1,596 +1,126 @@
-# N3XA System Architecture
+# N3XA System Architecture (v1.0.1)
 
-N3XA (Next-Generation Autonomous Threat Detection & Defense Mesh) combines high-throughput network processing in Rust with machine-learning inference, statistical behavioral analysis, Zero Trust decisioning, automated host isolation, and cryptographic security logging.
+N3XA (Next-Generation Autonomous Threat Detection & Defense Mesh) combines Rust packet capture, flow/L7 telemetry aggregation, PyO3 embedded Python ML inference, multi-window behavioral correlation, Zero Trust scoring, CVSS decisioning, OS firewall isolation, and a FIPS 204 ML-DSA-65 cryptographic ledger.
 
 ---
 
 ## Architectural Overview
 
 ```text
-               +-------------------------------------------------------+
-               |            Raw Network Packets (Npcap/libpcap)        |
-               +-------------------------------------------------------+
-                                           |
-                                           v
-               +-------------------------------------------------------+
-               |          Capture Layer (Packet Sniffer)               |
-               +-------------------------------------------------------+
-                                           |
-                                           v
-               +-------------------------------------------------------+
-               |    Flow Manager (5-Tuple Keying & Temporal Aggregation)|
-               |    - Duration Canonicalization (sec -> microsec)       |
-               +-------------------------------------------------------+
-                                           |
-                    +----------------------+----------------------+
-                    |                                             |
-                    v                                             v
-  +-----------------------------------+         +-----------------------------------+
-  |   Zero-Trust Architecture (ZTA)   |         |      PyO3 Bridge to ML Engine     |
-  |   - Port Risk & Context Scoring    |         |   - XGBoost Threat Classifier     |
-  |   - Connection Risk Evaluation     |         |   - Isolation Forest Anomaly Det. |
-  |   - Multi-Vector Trust Reduction   |         |   - Multi-Window Behavioral Track |
-  +-----------------------------------+         +-----------------------------------+
-                    |                                             |
-                    +----------------------+----------------------+
-                                           |
-                                           v
-               +-------------------------------------------------------+
-               |                   Decision Engine                     |
-               |   - Threat Risk & Classification                      |
-               |   - Security Response Decisioning                      |
-               +-------------------------------------------------------+
-                                           |
-                    +----------------------+----------------------+
-                    |                                             |
-                    v                                             v
-  +-----------------------------------+         +-----------------------------------+
-  |      Host Isolation               |         |   Cryptographic Security Ledger   |
-  |   - Sub-ms Host Firewall Drop     |         |   - Dilithium3 Signatures         |
-  |   - Loopback/Gateway Safe Filter  |         |   - SHA-256 Hash Chain Integrity  |
-  |   - Automated Rule Quarantine     |         |   - Crash-Resilient fsync Flush   |
-  +-----------------------------------+         +-----------------------------------+
-                                           |
-                                           v
-               +-------------------------------------------------------+
-               |           Axum REST API & Real-Time SOC Stream        |
-               |   - HMAC-SHA256 JWT Token Authentication               |
-               |   - Real-time WebSockets Dashboard                    |
-               +-------------------------------------------------------+
+               +---------------------------------------------------------------+
+               |       Raw Network Packets (Linux libpcap / Windows Npcap)     |
+               +---------------------------------------------------------------+
+                                               |
+                                               v
+               +---------------------------------------------------------------+
+               |          Linktype-Aware Capture Parser (src/capture.rs)       |
+               |   Ethernet / Linux SLL / SLL2 / Null-Loopback / Raw IPv4/6    |
+               |   Extracts L3/L4 headers, TCP flags & <=512B L7 payload sample |
+               +---------------------------------------------------------------+
+                                               |
+                                               v
+               +---------------------------------------------------------------+
+               |   Bounded Flow Aggregator & Telemetry Engine (src/flow.rs)    |
+               |   - 50k max active flows + background idle-timeout pruning    |
+               |   - Welford intra-flow IAT CV, packet len bounds, TCP flags   |
+               |   - Cleartext HTTP SQLi / XSS / incomplete header inspection  |
+               +---------------------------------------------------------------+
+                                               |
+                        +----------------------+----------------------+
+                        |                                             |
+                        v                                             v
+  +---------------------------------------+     +---------------------------------------+
+  |     Zero-Trust Scorer (src/zta.rs)    |     | PyO3 0.29 Embedded ML (src/brain.rs)  |
+  |   - IPv4/IPv6 CIDR & Loopback Context |     | - Privileged AT_SECURE hardening      |
+  |   - Service Port Risk Weighting       |     | - SHA-256 Safe JSON XGBoost + IF      |
+  +---------------------------------------+     | - Declarative Rules (rules.rs + Py)   |
+                        |                       +---------------------------------------+
+                        |                                             |
+                        +----------------------+----------------------+
+                                               |
+                                               v
+               +---------------------------------------------------------------+
+               |          Hybrid Decision & VQS Engine (vqs.rs / decision.rs)  |
+               |   - CVSS v3.1 Severity + Classifier Certainty Weighting       |
+               |   - Fail-safe IPS Eligibility & Incident Persistence          |
+               +---------------------------------------------------------------+
+                                               |
+                        +----------------------+----------------------+
+                        |                                             |
+                        v                                             v
+  +---------------------------------------+     +---------------------------------------+
+  |   Host Isolation (bio_isolation.rs)   |     | Cryptographic Ledger (src/ledger.rs)  |
+  | - Linux nftables / iptables & Win Net |     | - FIPS 204 ML-DSA-65 + Context Tag    |
+  | - Gateway / DNS / Loopback Allowlist  |     | - Legacy Dilithium3 Verify Compat     |
+  +---------------------------------------+     | - 0700/0600 + AES-256-GCM Keystore    |
+                        |                       | - SHA-256 Hash Chain + fsync Audit    |
+                        |                       +---------------------------------------+
+                        |                                             |
+                        +----------------------+----------------------+
+                                               |
+                                               v
+  +-------------------------------------------------------------------------------+
+  |                Authenticated Axum REST API & SOC UI (src/server.rs)            |
+  |   - 127.0.0.1:5000 default; Mandatory TLS for non-loopback / prod exposure    |
+  |   - Argon2id + session_generation revocation + HS256 JWT + trusted proxies    |
+  |   - Public /api/health & / ; Auth Required for /api/stats, /api/alerts, /api/rules/* |
+  +-------------------------------------------------------------------------------+
 ```
 
 ---
 
 ## Core Pipeline Subsystems
 
-### 1. Ingestion & Packet Capture (`src/capture.rs`)
-
-- Uses the `pcap` crate to interface with packet capture drivers.
-- **Windows:** Npcap.
-- **Linux:** libpcap.
-- Parses Ethernet, IPv4, IPv6, TCP, and UDP headers.
-- Handles malformed, truncated, or non-IP packets without crashing or panicking.
-
----
-
-### 2. Flow Aggregation & Unit Canonicalization (`src/flow.rs`, `python/brain.py`)
-
-Packets are dynamically grouped into bidirectional network flows using a standard 5-tuple:
-
-```text
-(src_ip, src_port, dst_ip, dst_port, protocol)
-```
-
-The flow layer calculates:
-
-- Total Forward Packets
-- Total Backward Packets
-- Flow Duration
-- Flow Bytes per Second
-- Flow Packets per Second
-
-### Canonicalization Boundary
-
-The CIC-IDS2017 training data expects Flow Duration in **microseconds**.
-
-Runtime flow aggregation records duration in seconds. The model bridge therefore converts runtime seconds into microseconds before passing feature vectors to the XGBoost and Isolation Forest models.
-
-The production boundary also preserves values already represented in microseconds and sanitizes invalid numerical values before inference.
-
----
-
-## 3. Zero Trust Architecture Engine (`src/zta.rs`)
-
-The Zero Trust layer evaluates connection context before the final security decision.
-
-It incorporates factors including:
-
-- Destination port context
-- Port-hopping behavior
-- Connection characteristics
-- Source trust state
-- Protocol context
-
-Port diversity and repeated suspicious connection behavior can reduce the effective trust level of a source.
-
-The ZTA layer operates alongside the ML inference pipeline rather than replacing the detection models.
-
----
-
-## 4. Hybrid AI & Behavioral Detection Core (`python/brain.py`)
-
-The detection pipeline combines machine-learning and statistical behavioral components.
-
-### A. Multiclass XGBoost Classifier
-
-The XGBoost model evaluates a five-feature flow representation:
-
-- Flow Duration
-- Total Forward Packets
-- Total Backward Packets
-- Flow Bytes/s
-- Flow Packets/s
-
-The released model contains learned classifications for traffic categories including:
-
-- `DoS Hulk`
-- `PortScan`
-- `DDoS`
-- `FTP-Patator`
-- `SSH-Patator`
-- `Botnet`
-- `Benign`
-
-The classifier produces a predicted class and associated confidence.
-
----
-
-### B. Isolation Forest Anomaly Detector
-
-The Isolation Forest model provides an unsupervised anomaly signal.
-
-It evaluates whether observed flow characteristics differ from learned normal traffic distributions.
-
-The anomaly score contributes to the broader N3XA risk and decision pipeline.
-
----
-
-### C. Multi-Window Statistical Behavioral Tracker
-
-The behavioral tracker maintains bounded per-source temporal state.
-
-Production characteristics include:
-
-- **300-second state TTL**
-- **1,000-source LRU capacity limit**
-- Multiple temporal observation windows
-- Unique-port tracking
-- Source-isolated behavioral state
-- Explicit concurrency protection
-- Bounded memory behavior
-
-The tracker is designed to identify behavioral patterns that may not be reliably represented by a single network flow.
-
-### Port-Scan Detection
-
-Unique-port diversity is evaluated across multiple temporal windows.
-
-This provides resistance against:
-
-- Rapid port scans
-- Interleaved port scans
-- Pre-padded benign traffic
-- Low-and-slow reconnaissance
-- Distributed scan timing
-
-The bounded observation horizon means activity sufficiently distributed beyond the configured temporal windows may not generate enough evidence for detection.
-
-### Benign Periodic Traffic
-
-The tracker evaluates inter-arrival timing and traffic volume to distinguish periodic benign polling from suspicious beaconing.
-
-Examples of potentially benign periodic traffic include:
-
-- Cloud agents
-- Health checks
-- Infrastructure polling
-- Kubernetes probes
-
-Behavioral evidence is evaluated together with traffic volume, destination consistency, and other contextual signals.
-
-### C2 Jitter Detection
-
-The behavioral layer evaluates periodic and jittered communication patterns.
-
-The released configuration uses a **CV threshold of `<= 0.28`** for the primary behavioral C2 detection boundary, together with additional contextual conditions such as:
-
-- Periodicity
-- Destination consistency
-- Connection persistence
-- Traffic volume
-- Forward-packet limits
-
-Highly randomized or irregular communication can reduce periodicity evidence and represents a documented detection limitation.
-
----
-
-### D. Threat Intelligence Retrieval
-
-The N3XA knowledge layer provides contextual retrieval for detected security events.
-
-The knowledge base can associate detected incidents with information such as:
-
-- CWE identifiers
-- NIST security controls
-- Defensive remediation guidance
-- Threat categories
-
-This contextual information is used to support security analysis and response workflows.
-
----
-
-## 5. Administrative Session Anomaly Detection (`src/admin_session.rs`, `src/auth.rs`)
-
-N3XA also evaluates security-sensitive administrative activity.
-
-Protected administrative operations include actions involving:
-
-- Firewall rules
-- Quarantine
-- Break-glass operations
-- Security telemetry
-- Forensic information
-
-Administrative actions can be transformed into behavioral representations and evaluated for anomalous activity.
-
-The authentication layer uses HMAC-SHA256 JWT tokens for protected operations.
-
----
-
-## 6. Host Isolation & Firewall Response (`src/bio_isolation.rs`)
-
-When operating in IPS mode:
-
-```ini
-N3XA_IPS_MODE=true
-```
-
-validated malicious source addresses can be automatically isolated using native operating-system firewall mechanisms.
-
-### Windows
-
-N3XA interacts with the Windows firewall through the `NetSecurity` PowerShell module.
-
-Example response mechanism:
-
-```text
-New-NetFirewallRule
--Direction Inbound
--Action Block
-```
-
-### Linux
-
-N3XA supports host-level packet filtering through:
-
-```text
-iptables
-nftables
-```
-
-Appropriate Administrator/root privileges are required.
-
-### Infrastructure Safety
-
-The isolation layer contains fail-safe protections against blocking critical infrastructure addresses, including:
-
-- `127.0.0.1`
-- `::1`
-- Default gateways
-- Active DNS resolvers
-- Broadcast addresses
-- Multicast addresses
-
-The isolation subsystem is designed to fail safely when presented with malformed or invalid address input.
-
-### Measured Isolation Latency
-
-Release validation measured:
-
-- Median: **119.65 μs**
-- P95: **171.03 μs**
-
-These are benchmark measurements from the release validation environment and are not universal performance guarantees.
-
----
-
-## 7. Cryptographic Security Ledger (`src/ledger.rs`)
-
-N3XA maintains a cryptographically protected security ledger for security events.
-
-Ledger entries can include:
-
-- Security alerts
-- Quarantine events
-- Administrative actions
-- Break-glass events
-
-### Digital Signatures
-
-Security records are signed using **CRYSTALS-Dilithium3**, standardized as part of the NIST post-quantum cryptography standards.
-
-### Hash Chaining
-
-Records are linked using SHA-256 hash chaining:
-
-```text
-Hash_N = SHA256(Hash_(N-1) || Payload)
-```
-
-This provides tamper-evident relationships between successive ledger entries.
-
-### Crash Resilience
-
-Critical ledger operations use explicit filesystem synchronization to improve durability during unexpected system termination or power-loss scenarios.
-
-Private cryptographic keys are generated locally and must be protected with appropriate operating-system permissions.
-
----
-
-## 8. Authentication & API (`src/auth.rs`, `src/server.rs`)
-
-N3XA provides a local REST API and real-time WebSocket telemetry.
-
-### Authentication
-
-Administrative operations require a valid JWT signed using HMAC-SHA256.
-
-The production configuration requires:
-
-- A configured JWT secret
-- Sufficient secret length
-- High-entropy secret material
-- Token expiration
-- Fail-closed initialization when required security configuration is missing
-
-### API
-
-The server exposes security and operational functionality through REST endpoints and a WebSocket stream.
-
-Representative endpoints include:
-
-```text
-/api/stats
-/api/alerts
-/api/quarantine
-/api/break-glass
-/ws
-```
-
-The local SOC dashboard consumes the same security telemetry.
-
----
-
-## 9. Model Integrity
-
-N3XA ships three frozen production model artifacts:
-
-```text
-n3xa_live_xgb_model.pkl
-n3xa_live_anomaly_model.pkl
-n3xa_live_label_encoder.pkl
-```
-
-Before model loading, N3XA validates the artifacts against their expected SHA-256 checksums.
-
-The release model hashes are maintained in:
-
-```text
-models/checksums.sha256
-```
-
-The production release does not perform:
-
-- Model retraining
-- Model fine-tuning
-- Model weight modification
-- Runtime model modification
-
-The frozen models are treated as immutable release artifacts.
-
----
-
-## 10. Runtime Data Flow
-
-The complete detection path is:
-
-```text
-Network Packet
-      │
-      ▼
-Packet Capture
-      │
-      ▼
-Flow Aggregation
-      │
-      ▼
-Feature Canonicalization
-      │
-      ├───────────────► Zero Trust Context
-      │
-      ▼
-PyO3 ML Bridge
-      │
-      ├───────────────► XGBoost Classification
-      │
-      ├───────────────► Isolation Forest
-      │
-      └───────────────► Behavioral Tracker
-                              │
-                              ▼
-                      Evidence Aggregation
-                              │
-                              ▼
-                       Decision Engine
-                              │
-                ┌─────────────┴─────────────┐
-                │                           │
-                ▼                           ▼
-        Host Isolation              Security Ledger
-                │                           │
-                └─────────────┬─────────────┘
-                              ▼
-                       SOC API / Dashboard
-```
-
----
-
-## 11. Security Boundaries
-
-N3XA separates several security responsibilities:
-
-### Network Boundary
-
-Packet capture and flow aggregation operate at the network telemetry layer.
-
-### Detection Boundary
-
-Machine-learning models and behavioral analytics generate detection evidence.
-
-### Decision Boundary
-
-The decision engine combines available security evidence before determining the appropriate response.
-
-### Response Boundary
-
-The isolation subsystem performs host-level defensive actions only when operating in IPS mode.
-
-### Audit Boundary
-
-The cryptographic ledger records security events independently from the active response mechanism.
-
-This separation allows detection, decisioning, response, and forensic recording to remain independently testable.
-
----
-
-## 12. Performance Characteristics
-
-N3XA uses Rust for packet capture, flow aggregation, API handling, and security-critical runtime operations.
-
-Python is used for machine-learning inference through the PyO3 integration.
-
-This architecture allows:
-
-- Native packet processing
-- Memory-safe systems programming
-- Python ML ecosystem compatibility
-- Bounded behavioral state
-- Concurrent API processing
-- Local deployment without requiring a remote inference service
-
-Actual performance depends on hardware, operating system, network volume, packet characteristics, and deployment configuration.
-
----
-
-## 13. Deployment Model
-
-N3XA is designed primarily for local deployment.
-
-A typical deployment consists of:
-
-```text
-              Network Interface
-                     │
-                     ▼
-              ┌─────────────┐
-              │    N3XA     │
-              │             │
-              │ Rust Core   │
-              │ Python ML   │
-              │ Behavioral  │
-              │ ZTA         │
-              │ Response    │
-              │ Ledger      │
-              └──────┬──────┘
-                     │
-             ┌───────┴────────┐
-             ▼                ▼
-        SOC Dashboard    Host Firewall
-```
-
-The architecture can be extended toward distributed telemetry and centralized security operations in future releases.
-
----
-
-## 14. Known Architectural Limitations
-
-N3XA v1.0 has several documented boundaries.
-
-### Layer 7 Payload Inspection
-
-The primary detection pipeline operates on network-flow metadata rather than complete application payload inspection.
-
-Consequently, payload-specific attacks such as SQL injection and XSS may require complementary Layer 7 security controls.
-
-### Frozen Model Coverage
-
-The production models are frozen and therefore retain their learned decision boundaries.
-
-Some traffic representations can fall outside reliable learned regions.
-
-### Behavioral Horizon
-
-Behavioral tracking uses bounded temporal state.
-
-Extremely slow activity distributed beyond the configured observation horizon may not accumulate sufficient evidence.
-
-### Endpoint Visibility
-
-N3XA's current architecture focuses on network telemetry and host-level response.
-
-It is not currently a complete endpoint detection and response platform providing comprehensive process, file, registry, or kernel telemetry.
-
----
-
-## 15. Future Architecture Extensions
-
-Potential future extensions include:
-
-- Layer 7 telemetry
-- Endpoint telemetry
-- Cross-host correlation
-- Additional machine-learning models
-- Threat-intelligence integrations
-- SIEM integrations
-- Distributed sensor deployment
-- Centralized SOC management
-- Additional operating-system support
-- Community-developed detection modules
-
-These extensions are outside the scope of the current frozen v1.0 release.
-
----
-
-## 16. Summary
-
-N3XA combines:
-
-```text
-Rust Network Processing
-        +
-Machine Learning
-        +
-Behavioral Detection
-        +
-Zero Trust Decisioning
-        +
-Automated Host Isolation
-        +
-Cryptographic Security Logging
-        =
-Open-Source Security Monitoring & Response Platform
-```
-
-The architecture intentionally separates telemetry collection, detection, behavioral analysis, decisioning, response, and forensic recording so that each layer can evolve independently.
-
-The v1.0 release prioritizes a stable, auditable foundation while explicitly documenting the detection and telemetry limitations of the current system.
+### 1. Ingestion & Packet Capture (`n3xa-core/src/capture.rs`)
+
+- Uses `pcap` crate (Linux `libpcap`, Windows `Npcap`).
+- Handles Ethernet (`DLT_EN10MB`), Linux Cooked Capture (`DLT_LINUX_SLL` v1, `DLT_LINUX_SLL2`), raw IPv4/IPv6 (`DLT_RAW`), and loopback (`DLT_NULL`, `DLT_LOOP`), prioritizing non-loopback `any` on Linux unless `N3XA_INTERFACE` overrides. Traverses standard IPv6 extension headers (`Hop-by-Hop`, `Routing`, `Fragment`, `Destination Options`, max 8 hops) to inspect underlying TCP/UDP L4 headers.
+- Extracts source/dest IPs, ports, protocol, TCP control flags (`FIN`, `SYN`, `RST`, `PSH`, `ACK`), and up to `max_payload_inspect_bytes` (default `512` B) of TCP payload for cleartext L7 heuristics.
+- Truncated or malformed headers return `None` without panicking; missing `CAP_NET_RAW` logs exact least-privilege `setcap` guidance while leaving API/ML diagnostics functional.
+
+### 2. Bounded Flow Aggregation & Telemetry (`n3xa-core/src/flow.rs`)
+
+- Aggregates bidirectional flows keyed by normalized 5-tuple `(src_ip, dst_ip, src_port, dst_port, proto)`.
+- Bounds memory at **50,000 active flows**, evicting oldest idle flows when saturated, and runs periodic background `prune_expired_flows()` sweeps so stalled slow-rate flows still flush even on quiet links.
+- Computes:
+  - Standard L3/L4 aggregates (`Flow Duration`, forward/backward packet counts, bytes/s, packets/s).
+  - TCP flags (`Syn Only Count`, `Ack Count`, `Syn Count`, `Fin Count`, `Rst Count`, `Psh Count`).
+  - Online Welford intra-flow packet inter-arrival variance (`IAT Count`, `IAT Mean`, `IAT CV`).
+  - Configurable linear-time ASCII `%XX`/`+` URL decoding and cleartext HTTP pattern matching driven by `[telemetry]` settings in `default_rules.toml` (`Http SQLi Score`, `Http XSS Score`, `Http Incomplete Headers`).
+
+### 3. PyO3 0.29 Embedded Runtime, Safe ML & Declarative Rules (`src/brain.rs`, `src/rules.rs`, `python/rule_engine.py`, `python/brain.py`)
+
+- **Privilege-Hardened Runtime Discovery**: Inspects `/proc/self/auxv` (`AT_SECURE`) and `/proc/self/status` (`Uid`/`Gid`/`CapPrm`/`CapEff`) without unsafe FFI; under privileged execution, strips untrusted `N3XA_PYTHON_DIR`, `PYTHONPATH`, `PYTHONHOME`, and `N3XA_RULES_FILE` overrides, skips CWD, and rejects group/world-writable Python directories (`go-w`). Validates CPython `major.minor` ABI against `pyvenv.cfg` and invokes `site.addsitedir`.
+- **Fail-Closed Initialization**: Refuses to silently degrade to dummy simulation rules if required Python packages are missing or model/rule checksums fail.
+- **Pickle-Free JSON Models**: Loads `n3xa_v101_xgb_model.json` via `xgb.Booster.inplace_predict`, `n3xa_v101_if_model.json` via pure-NumPy tree traversal (`_IsolationForestJsonModel`), and UTF-8 cleaned `n3xa_v101_labels.json`.
+- **Declarative Rule Engine**: Both Rust (`src/rules.rs`) and standalone Python (`python/rule_engine.py` via native `n3xa_core::verify_signed_ruleset_py`) parse, schema-validate (`schema_version = "1.0"`, closed-enum fields/operators, zero `eval`), canonicalize UTF-8 LF bytes, and verify SHA-256 (unless `N3XA_REQUIRE_SIGNED_RULES=true`) or detached FIPS 204 `ML-DSA-65` `.sig.json` signatures (`context = "N3XA-RULE-v1.0.1"`), protect mandatory safety controls (`SAFE-INFRA-*`, `ML-SAFEGUARD-DOWNSTREAM-004`), and output structured 4-state verdicts (`MALICIOUS`, `SUSPICIOUS`, `INSUFFICIENT_EVIDENCE`, `BENIGN`) with explicit rule/ML attribution (`detectionMethod`). See [docs/detection-rules.md](docs/detection-rules.md).
+
+### 4. Multi-Window Behavioral Correlation (`BehavioralAutoencoder`, `SourceRiskTracker`)
+
+- Maintains thread-safe, source-isolated state bounded to **300-second TTL** and **1,000-source LRU capacity**.
+- Correlates across multiple flows per source IP:
+  - Port scans across 60s/300s windows (immune to pre-padding/interleaving of benign port 443 traffic).
+  - Concurrent slow-rate HTTP connections (`DoS slowloris` campaign detection).
+  - Multi-flow zero-ACK SYN bursts (`DDoS` campaign detection).
+  - Intra-flow and multi-flow C2 beaconing (`CV <= 0.28`, distinguishing low-volume periodic C2 from benign bulk/cloud polling).
+- `SourceRiskTracker` tracks distinct attack stage transitions per IP for multi-stage APT escalation.
+
+### 5. Decision Engine & Host Isolation (`vqs.rs`, `decision.rs`, `bio_isolation.rs`)
+
+- Combines XGBoost certainty, Isolation Forest outlier signal, behavioral error, Zero-Trust score (`zta.rs`), and Variational Quantum Simulator score (`vqs.rs`) into NIST CVSS v3.1 severity confidence.
+- The main runtime loop drops shared `RwLock` locks **before** executing blocking host firewall subprocesses (`bio_isolation.rs`):
+  - **Linux**: Atomic set insertion via `nftables` with configurable automatic expiry timeout (`N3XA_BLOCKLIST_TTL_SECS`, default `3600` s) and `iptables`/`ip6tables` fallback; local `blocked_ips.json` persistence uses mutex serialization + atomic temp rename capped at `10,000` entries. Returns `Ok(false)` honestly if privileges are insufficient unless `N3XA_DRY_RUN_FIREWALL=true`.
+  - **Windows**: PowerShell `New-NetFirewallRule` (preserved by inspection).
+  - **Infrastructure Allowlist**: Validates strict `IpAddr` parsing and protects loopback, private gateways, DNS resolvers, link-local `169.254.0.0/16` / `fe80::/10`, broadcast, multicast, and self-IPs.
+
+### 6. Cryptographic Ledger, Platform ACLs & Key Management (`src/ledger.rs`, `src/security_acl.rs`)
+
+- Signs every security, break-glass, rule-update, admin-credential, and key-lifecycle entry using **NIST FIPS 204 `ML-DSA-65`** (`fips204`) chained via `SHA-256(prev_hash || canonical_payload)`. Legacy v1.0.0 `Dilithium3` verification runs strictly read-only with `avx2` disabled (`default-features = false, features = ["std"]`).
+- Production defaults require `N3XA_KEY_PASSPHRASE` (`>= 12` chars) for `PBKDF2-HMAC-SHA256` + `AES-256-GCM` private-key encryption unless `N3XA_ALLOW_UNENCRYPTED_KEYS=true` is explicitly opted into. Fails closed on permissive private-key permissions (`0600` Unix / protected owner-only NTFS `D:P` DACLs on Windows via `security_acl.rs`), supports cryptographically sealed ledger segment archival (`ledger_archives/` + `LEDGER_ARCHIVE_SEAL` / `.manifest.json` / `LEDGER_ARCHIVE_CHECKPOINT`), uses progressive backward tail expansion for restart recovery, and decrements valid counts accurately on chain breaks. See [docs/key-management.md](docs/key-management.md).
+
+### 7. Authenticated SOC API, Mandatory TLS & Reverse-Proxy Deployment (`src/server.rs`, `src/auth.rs`, `src/admin_session.rs`, `src/safe_log.rs`)
+
+- Native TLS (`tokio-rustls` + `rustls` backed by pure-Rust `ring`) is mandatory on all non-loopback bindings (`0.0.0.0`, LAN IPs) and in `N3XA_ENV=production` unless `N3XA_ALLOW_LOOPBACK_HTTP=true` is explicitly enabled strictly for loopback listeners (e.g., behind a local TLS-terminating Nginx/Caddy/Envoy reverse proxy).
+- **Reverse-Proxy Requirements**: Bind N3XA to `127.0.0.1:5000`, terminate public HTTPS at the reverse proxy (`proxy_pass http://127.0.0.1:5000`), and set `N3XA_TRUSTED_PROXIES=127.0.0.1` so `X-Forwarded-For` / `X-Real-IP` are honored exclusively from verified proxy hops (evaluated right-to-left) and ignored completely from arbitrary peers.
+- **Immediate Session Revocation**: `Claims.auth_gen` binds JWTs and active `AdminSessionManager` entries to the persistent `session_generation` counter in `n3xa_auth.json`. Changing passwords (`POST /api/admin/change-password` or `./n3xa admin set-password`) invalidates every active token immediately and persistently across daemon restarts.
+- **Bounded Symlink-Safe Logging (`safe_log.rs`, `n3xa_cli.py`)**: `n3xa_security.log` and `n3xa_daemon.log` enforce mutex serialization, `O_NOFOLLOW` open/append, parent-directory safety validation, and configurable size/file caps (`10 MiB x 5` backups by default). `alerts_history.json` uses mutex + `O_NOFOLLOW` atomic writes. `SIGINT`/`SIGTERM` trigger graceful shutdown.

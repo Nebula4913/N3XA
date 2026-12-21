@@ -1,21 +1,43 @@
 // NIST CVSS v3.1 Parameter Options
 #[derive(Debug, Clone, Copy)]
-pub enum AttackVector { Network, Adjacent, Local, Physical }
+pub enum AttackVector {
+    Network,
+    Adjacent,
+    Local,
+    Physical,
+}
 
 #[derive(Debug, Clone, Copy)]
-pub enum AttackComplexity { Low, High }
+pub enum AttackComplexity {
+    Low,
+    High,
+}
 
 #[derive(Debug, Clone, Copy)]
-pub enum PrivilegesRequired { None, Low, High }
+pub enum PrivilegesRequired {
+    None,
+    Low,
+    High,
+}
 
 #[derive(Debug, Clone, Copy)]
-pub enum UserInteraction { None, Required }
+pub enum UserInteraction {
+    None,
+    Required,
+}
 
 #[derive(Debug, Clone, Copy)]
-pub enum Scope { Unchanged, Changed }
+pub enum Scope {
+    Unchanged,
+    Changed,
+}
 
 #[derive(Debug, Clone, Copy)]
-pub enum ImpactLevel { None, Low, High }
+pub enum ImpactLevel {
+    None,
+    Low,
+    High,
+}
 
 pub struct CvssMetrics {
     pub av: AttackVector,
@@ -47,8 +69,20 @@ pub fn calculate_cvss_base_score(metrics: &CvssMetrics) -> f64 {
     };
     let pr_val = match metrics.pr {
         PrivilegesRequired::None => 0.85,
-        PrivilegesRequired::Low => if let Scope::Changed = metrics.scope { 0.68 } else { 0.62 },
-        PrivilegesRequired::High => if let Scope::Changed = metrics.scope { 0.50 } else { 0.27 },
+        PrivilegesRequired::Low => {
+            if let Scope::Changed = metrics.scope {
+                0.68
+            } else {
+                0.62
+            }
+        }
+        PrivilegesRequired::High => {
+            if let Scope::Changed = metrics.scope {
+                0.50
+            } else {
+                0.27
+            }
+        }
     };
     let ui_val = match metrics.ui {
         UserInteraction::None => 0.85,
@@ -109,7 +143,7 @@ impl DecisionEngine {
 
     pub fn evaluate(
         &self,
-        _w_xgb: f64,
+        w_xgb: f64,
         w_iso: i32,
         w_lstm: f64,
         src_ip: &str,
@@ -117,11 +151,14 @@ impl DecisionEngine {
     ) -> DecisionResult {
         let is_anomaly = w_iso == -1 || w_lstm > 0.5;
         let is_zero_day = attack_label == "BENIGN" && is_anomaly;
+        let xgb_certainty = if w_xgb.is_finite() && w_xgb > 0.0 {
+            w_xgb.clamp(0.4, 1.0)
+        } else {
+            0.85
+        };
 
         if attack_label != "BENIGN" {
-            // Determine metrics based on attack class mapping
-            let metrics = if attack_label.contains("Web Attack") || attack_label == "Web Attack - SQL Injection" || attack_label == "Web Attack - XSS" {
-                // Web Injection (SQLi/XSS) - Low Threat target (CVSS ~ 3.7)
+            let metrics = if attack_label.contains("Web Attack") {
                 CvssMetrics {
                     av: AttackVector::Network,
                     ac: AttackComplexity::High,
@@ -132,8 +169,7 @@ impl DecisionEngine {
                     integ: ImpactLevel::Low,
                     avail: ImpactLevel::None,
                 }
-            } else if attack_label.contains("DoS") || attack_label.contains("DDoS") || attack_label == "DoS Hulk" {
-                // DoS/DDoS/SYN Floods - Medium Threat target (CVSS ~ 5.3)
+            } else if attack_label.contains("DoS") || attack_label.contains("DDoS") {
                 CvssMetrics {
                     av: AttackVector::Network,
                     ac: AttackComplexity::Low,
@@ -144,8 +180,7 @@ impl DecisionEngine {
                     integ: ImpactLevel::None,
                     avail: ImpactLevel::Low,
                 }
-            } else if attack_label == "Port Scan" {
-                // Port Scan - Moderate-High Threat target (CVSS ~ 7.3)
+            } else if attack_label == "Port Scan" || attack_label == "PortScan" {
                 CvssMetrics {
                     av: AttackVector::Network,
                     ac: AttackComplexity::Low,
@@ -157,7 +192,6 @@ impl DecisionEngine {
                     avail: ImpactLevel::Low,
                 }
             } else {
-                // Botnet / Outbound malware / severe - Critical Threat target (CVSS ~ 10.0)
                 CvssMetrics {
                     av: AttackVector::Network,
                     ac: AttackComplexity::Low,
@@ -171,10 +205,12 @@ impl DecisionEngine {
             };
 
             let cvss_score = calculate_cvss_base_score(&metrics);
-            let confidence = cvss_score * 10.0;
+            // Weight CVSS severity by classifier certainty while keeping high-confidence threats decisive
+            let certainty_factor = 0.75 + 0.25 * xgb_certainty;
+            let confidence = (cvss_score * 10.0 * certainty_factor).clamp(0.0, 100.0);
             let reason = format!(
-                "Signature threat '{}' detected from {} (NIST CVSS Score: {:.1}, Threat Level: {:.1}%)",
-                attack_label, src_ip, cvss_score, confidence
+                "Signature threat '{}' detected from {} (NIST CVSS Score: {:.1}, Classifier: {:.1}%, Threat Level: {:.1}%)",
+                attack_label, src_ip, cvss_score, xgb_certainty * 100.0, confidence
             );
 
             DecisionResult {
@@ -183,14 +219,8 @@ impl DecisionEngine {
                 reason,
             }
         } else if is_anomaly {
-            // Anomaly severity based on autoencoder error
-            let severity = if w_lstm > 0.5 {
-                w_lstm
-            } else {
-                0.6
-            };
+            let severity = if w_lstm > 0.5 { w_lstm } else { 0.6 };
 
-            // Map zero-day anomalies to CVSS metrics dynamically based on severity
             let metrics = if severity > 0.8 {
                 CvssMetrics {
                     av: AttackVector::Network,
@@ -245,5 +275,11 @@ impl DecisionEngine {
                 reason: format!("Traffic from {} evaluated as normal", src_ip),
             }
         }
+    }
+}
+
+impl Default for DecisionEngine {
+    fn default() -> Self {
+        Self::new()
     }
 }
