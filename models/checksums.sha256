@@ -1,5 +1,10 @@
-# N3XA Frozen Model Artifacts SHA-256 Manifest
-# Verified Release Candidate Checksums
-4f087d05bfe0df33ff9dffba1d0f425310a01b4cb55996b09b4cda97157f1697  n3xa_live_xgb_model.pkl
-4c34515997c24b5bf571f3b82fcaee5fdd7b5652a837d8ac52662e3a7d519398  n3xa_live_anomaly_model.pkl
-604bab2bd600c8e9449c6ee03f679a63043fd2b64dd837b44a939273846f8417  n3xa_live_label_encoder.pkl
+# N3XA Frozen v1.0.0 Baseline & v1.0.1 Safe JSON Model SHA-256 Manifest
+# Preserved v1.0.0 Baseline Artifacts (Pickle)
+4f087d05bfe0df33ff9dffba1d0f425310a01b4cb55996b09b4cda97157f1697  ../n3xa-core/n3xa_live_xgb_model.pkl
+4c34515997c24b5bf571f3b82fcaee5fdd7b5652a837d8ac52662e3a7d519398  ../n3xa-core/n3xa_live_anomaly_model.pkl
+604bab2bd600c8e9449c6ee03f679a63043fd2b64dd837b44a939273846f8417  ../n3xa-core/n3xa_live_label_encoder.pkl
+
+# v1.0.1 Version-Independent Safe JSON Artifacts (Exported from v1.0.0)
+8c4d46e688407a6582759fbc9e86789796e986ad1b6eb7a9e3ddfc10d035200c  ../n3xa-core/n3xa_v101_xgb_model.json
+01029c8609f7223ad70000a874d3d5ab5bc6edec6a8bfd4f199d1db502e18927  ../n3xa-core/n3xa_v101_if_model.json
+eed659b8a707841bb630556d6ea1dd4a298fb89d0d20933b2dd36a86db62c331  ../n3xa-core/n3xa_v101_labels.json

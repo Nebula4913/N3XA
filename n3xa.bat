@@ -2,9 +2,13 @@
 setlocal
 :: N3XA Cross-Platform Command Line Wrapper (Windows)
 
-:: Resolve Python executable
+:: Resolve Python executable (prefer local workspace .venv first)
 if defined PYO3_PYTHON (
     set "PYTHON_EXE=%PYO3_PYTHON%"
+) else if exist "%~dp0.venv\Scripts\python.exe" (
+    set "PYTHON_EXE=%~dp0.venv\Scripts\python.exe"
+) else if exist "%~dp0venv\Scripts\python.exe" (
+    set "PYTHON_EXE=%~dp0venv\Scripts\python.exe"
 ) else (
     where py >nul 2>nul
     if %ERRORLEVEL% equ 0 (

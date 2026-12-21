@@ -51,9 +51,7 @@ impl VariationalQuantumSimulator {
         state[1] = new_1;
 
         // Entangle using CNOT
-        let temp = state[2];
-        state[2] = state[3];
-        state[3] = temp;
+        state.swap(2, 3);
 
         let prob_11 = state[3].powi(2);
 
@@ -65,6 +63,12 @@ impl VariationalQuantumSimulator {
         }
 
         confidence.clamp(0.0, 1.0)
+    }
+}
+
+impl Default for VariationalQuantumSimulator {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

@@ -29,7 +29,6 @@ pub struct AdminAction {
     pub timestamp: f64,
 }
 
-
 /// Action types considered inherently suspicious — a single occurrence should
 /// be enough to push the feature vector into the IF model's anomaly region.
 const SUSPICIOUS_ACTIONS: &[&str] = &[
@@ -62,7 +61,7 @@ pub const MAX_ACTIONS_PER_SESSION: usize = 500;
 fn now_secs() -> f64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .unwrap()
+        .unwrap_or_default()
         .as_secs_f64()
 }
 
@@ -72,6 +71,7 @@ pub struct AdminSession {
     pub session_id: String,
     pub user: String,
     pub role: String,
+    pub auth_generation: u64,
     pub start_time: f64,
     pub last_activity: f64,
     pub actions: Vec<AdminAction>,
@@ -79,11 +79,21 @@ pub struct AdminSession {
 
 impl AdminSession {
     pub fn new(session_id: String, user: String, role: String) -> Self {
+        Self::new_with_generation(session_id, user, role, 1)
+    }
+
+    pub fn new_with_generation(
+        session_id: String,
+        user: String,
+        role: String,
+        auth_generation: u64,
+    ) -> Self {
         let now = now_secs();
         AdminSession {
             session_id,
             user,
             role,
+            auth_generation,
             start_time: now,
             last_activity: now,
             actions: Vec::new(),
@@ -194,6 +204,16 @@ impl AdminSessionManager {
     }
 
     pub fn start_session(&mut self, session_id: String, user: String, role: String) {
+        self.start_session_with_generation(session_id, user, role, 1);
+    }
+
+    pub fn start_session_with_generation(
+        &mut self,
+        session_id: String,
+        user: String,
+        role: String,
+        auth_generation: u64,
+    ) {
         // Step 1: Clean up any expired sessions first
         self.prune_expired();
 
@@ -202,15 +222,31 @@ impl AdminSessionManager {
             if let Some(oldest_key) = self
                 .sessions
                 .iter()
-                .min_by(|a, b| a.1.last_activity.partial_cmp(&b.1.last_activity).unwrap())
+                .min_by(|a, b| a.1.last_activity.total_cmp(&b.1.last_activity))
                 .map(|(k, _)| k.clone())
             {
                 self.sessions.remove(&oldest_key);
             }
         }
 
-        let session = AdminSession::new(session_id.clone(), user, role);
+        let session =
+            AdminSession::new_with_generation(session_id.clone(), user, role, auth_generation);
         self.sessions.insert(session_id, session);
+    }
+
+    /// Immediately terminate all active administrative sessions (e.g., on password rotation).
+    pub fn invalidate_all_sessions(&mut self) -> usize {
+        let count = self.sessions.len();
+        self.sessions.clear();
+        count
+    }
+
+    /// Terminate any sessions issued under an outdated credential generation.
+    pub fn invalidate_stale_generations(&mut self, active_generation: u64) -> usize {
+        let before = self.sessions.len();
+        self.sessions
+            .retain(|_, sess| sess.auth_generation == active_generation);
+        before - self.sessions.len()
     }
 
     pub fn record_action(
@@ -244,6 +280,12 @@ impl AdminSessionManager {
             .values()
             .filter(|s| !self.is_expired(s, now))
             .collect()
+    }
+}
+
+impl Default for AdminSessionManager {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -351,7 +393,10 @@ mod tests {
         // Starting a 4th session must evict the oldest (s1)
         mgr.start_session("s4".into(), "u4".into(), "admin".into());
         assert_eq!(mgr.sessions.len(), 3);
-        assert!(!mgr.sessions.contains_key("s1"), "Oldest session s1 must be evicted");
+        assert!(
+            !mgr.sessions.contains_key("s1"),
+            "Oldest session s1 must be evicted"
+        );
         assert!(mgr.sessions.contains_key("s4"));
     }
 
@@ -366,5 +411,18 @@ mod tests {
             MAX_ACTIONS_PER_SESSION,
             "Session actions must be capped at MAX_ACTIONS_PER_SESSION"
         );
+    }
+
+    #[test]
+    fn test_session_eviction_handles_nan_timestamp_without_panic() {
+        let mut mgr = AdminSessionManager::with_limits(3600.0, 43200.0, 2);
+        mgr.start_session("s1".into(), "u1".into(), "admin".into());
+        mgr.start_session("s2".into(), "u2".into(), "admin".into());
+        if let Some(s) = mgr.sessions.get_mut("s1") {
+            s.last_activity = f64::NAN;
+        }
+        // Must not panic even when comparing an anomalous NaN timestamp
+        mgr.start_session("s3".into(), "u3".into(), "admin".into());
+        assert_eq!(mgr.sessions.len(), 2);
     }
 }

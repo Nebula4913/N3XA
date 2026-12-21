@@ -1,21 +1,28 @@
 # Rust build artifacts
 /target
 
-# Cryptographic Private Keys & Certificates (N3XA-SEC-05, N3XA-SEC-13)
+# Cryptographic Private Keys, Encrypted Envelopes & Certificates (N3XA-SEC-05, N3XA-SEC-13)
 *.sec
 *.key
 *.pem
 *.priv
 *.crt
+*.enc
 n3xa_ledger_key.sec
+n3xa_auth.json
+keys/
+ledger_archives/
+n3xa_keystore.json
 !n3xa_ledger_key.pub
 
-# Runtime logs & forensic ledgers (N3XA-SEC-13)
+# Runtime logs, PIDs & forensic ledgers (N3XA-SEC-13)
 *.log
+*.pid
 ledger.log
 ledger.log.*
-n3xa_security.log
-n3xa_audit.log
+n3xa_security.log*
+n3xa_audit.log*
+n3xa_daemon.log*
 
 # Runtime forensic state & dynamic alert persistence
 alerts_history.json*
@@ -38,12 +45,15 @@ venv/
 env/
 .venv/
 
-# Temporary model files while preserving distributed public model artifacts
+# Temporary model files while preserving distributed baseline & v1.0.1 JSON model artifacts
 *.model.tmp
 *.pkl.tmp
 !n3xa_live_xgb_model.pkl
 !n3xa_live_label_encoder.pkl
 !n3xa_live_anomaly_model.pkl
+!n3xa_v101_xgb_model.json
+!n3xa_v101_if_model.json
+!n3xa_v101_labels.json
 
 # IDE and OS files
 .vscode/

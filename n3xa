@@ -3,15 +3,39 @@
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
-if [ -n "$PYO3_PYTHON" ] && command -v "$PYO3_PYTHON" >/dev/null 2>&1; then
-    PYTHON_EXE="$PYO3_PYTHON"
-elif command -v python3 >/dev/null 2>&1; then
-    PYTHON_EXE="python3"
-elif command -v python >/dev/null 2>&1; then
-    PYTHON_EXE="python"
-else
-    echo "[!] Error: Python 3 is not installed or not in PATH."
-    exit 1
+is_posix_python() {
+    cand="$1"
+    [ -n "$cand" ] && [ -x "$cand" ] && "$cand" -c "import os, sys; sys.exit(0 if os.name == 'posix' else 1)" >/dev/null 2>&1
+}
+
+PYTHON_EXE=""
+for cand in \
+    "$PYO3_PYTHON" \
+    "${N3XA_VENV:+$N3XA_VENV/bin/python}" \
+    "${N3XA_VENV:+$N3XA_VENV/bin/python3}" \
+    "${VIRTUAL_ENV:+$VIRTUAL_ENV/bin/python}" \
+    "${VIRTUAL_ENV:+$VIRTUAL_ENV/bin/python3}" \
+    "$SCRIPT_DIR/.venv/bin/python" \
+    "$SCRIPT_DIR/.venv/bin/python3" \
+    "$SCRIPT_DIR/venv/bin/python" \
+    "$SCRIPT_DIR/venv/bin/python3" \
+    "$SCRIPT_DIR/n3xa-core/.venv/bin/python"
+do
+    if is_posix_python "$cand"; then
+        PYTHON_EXE="$cand"
+        break
+    fi
+done
+
+if [ -z "$PYTHON_EXE" ]; then
+    if command -v python3 >/dev/null 2>&1; then
+        PYTHON_EXE="$(command -v python3)"
+    elif command -v python >/dev/null 2>&1; then
+        PYTHON_EXE="$(command -v python)"
+    else
+        echo "[!] Error: Python 3 is not installed or not in PATH."
+        exit 1
+    fi
 fi
 
 exec "$PYTHON_EXE" "$SCRIPT_DIR/n3xa_cli.py" "$@"
